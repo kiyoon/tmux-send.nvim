@@ -59,6 +59,9 @@ M.send_to_pane = function(opts)
     content = opts.content
   else
     content = content_grabber.smart_grab()
+    if content == nil then
+      return
+    end
   end
 
   tmux_utils.paste_to_pane(content, target_pane, { add_newline = add_newline, target_program = target_program })
@@ -66,6 +69,9 @@ end
 
 M.save_to_tmux_buffer = function()
   local content = content_grabber.smart_grab()
+  if content == nil then
+    return
+  end
   tmux_utils.add_buffer(content, "tmux-send-nvim", { strip_empty_lines = false })
 end
 

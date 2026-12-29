@@ -1,6 +1,27 @@
+local notify = require("tmux_send.notify").notify
 local utils = require("tmux_send.utils")
 
 local M = {}
+
+---Quote a path so that bash, zsh and fish all read it as one literal argument.
+---fish treats \\ and \' as escapes inside single quotes, so backslashes are kept outside of them.
+---@param path string
+---@return string[]? content nil if the path can't be pasted safely.
+local function quote_path(path)
+  -- A pasted control character (including UTF-8 encoded C1) can act as a key press, even within quotes.
+  if path:find("%c") or path:find("\194[\128-\159]") then
+    notify(
+      "Path contains control characters, not sending: " .. vim.fn.strtrans(path),
+      vim.log.levels.ERROR,
+      { title = "tmux-send.nvim" }
+    )
+    return nil
+  end
+
+  -- NUL marks where the single quotes go. It can't be in the path, as checked above.
+  local quoted = path:gsub("[^'\\]+", "\0%0\0"):gsub("'", '"\'"'):gsub("\\", "\\\\"):gsub("%z", "'")
+  return { " " .. quoted }
+end
 
 ---Get the content of the visual/select mode selection.
 ---@return string[]
@@ -80,7 +101,7 @@ end
 ---For example, if the filetype is NvimTree, then grab the full path of the file
 ---In select/visual mode, grab the selected text.
 ---In other modes, grab the line under the cursor.
----@return string[]
+---@return string[]? content nil if a file path can't be sent safely. The user is already notified.
 M.smart_grab = function()
   -- NvimTree is open. Get the file path instead of copying the content.
   if vim.bo.filetype == "NvimTree" then
@@ -90,11 +111,11 @@ M.smart_grab = function()
       local nt_nodes = nt_api.tree.get_nodes()
       path = nt_nodes.absolute_path -- root dir path
     end
-    return { " '" .. path .. "'" }
+    return quote_path(path)
   elseif vim.bo.filetype == "neo-tree" then
     local node = require("neo-tree.sources.manager").get_state("filesystem").tree:get_node()
     if node.path ~= nil then
-      return { " '" .. node.path .. "'" }
+      return quote_path(node.path)
     end
 
     -- if you are on a message like (2 hidden items), then return empty
@@ -107,7 +128,7 @@ M.smart_grab = function()
     end
 
     local path = oil.get_current_dir() .. entry.name
-    return { " '" .. path .. "'" }
+    return quote_path(path)
   end
 
   local mode = vim.api.nvim_get_mode().mode
